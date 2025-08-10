@@ -1,0 +1,50 @@
+version: '3.8'
+
+services:
+  # Єдиний сервіс для вашого Python-додатку (main.py),
+  # який запускає як HTTP, так і Socket сервери в одному контейнері.
+  app:
+    build: . # Використовує Dockerfile у поточній директорії
+    env_file:
+      - app.env # Підтягує змінні оточення (логін/пароль MongoDB)
+    ports:
+      - "3000:3000"  # Прокидає порт HTTP-сервера з контейнера на хост
+      - "5000:5000/udp" # Прокидає порт Socket-сервера (UDP) з контейнера на хост
+    volumes:
+      - .:/app # Монтує поточну директорію проєкту в /app всередині контейнера
+    command: python main.py # Команда для запуску вашого основного скрипту
+    networks:
+      - my_network # Додає сервіс до кастомної мережі для взаємодії з MongoDB
+    depends_on:
+      # Гарантує, що контейнер 'app' запуститься лише після того,
+      # як 'mongo' буде здоровим і готовим до прийому підключень.
+      mongo:
+        condition: service_healthy 
+  
+  # Сервіс MongoDB
+  mongo:
+    image: mongo:latest # Використовуємо офіційний образ MongoDB
+    ports:
+      - "27017:27017" # Прокидає порт MongoDB з контейнера на хост
+    env_file:
+      - app.env # Використовуємо ті ж змінні з app.env для налаштування кореневого користувача MongoDB
+    volumes:
+      - mongo_data:/data/db # Для постійного збереження даних MongoDB
+    networks:
+      - my_network # Додає сервіс до кастомної мережі
+    healthcheck: # Перевірка стану MongoDB, щоб 'app' знав, коли MongoDB готовий
+      # Ця команда перевіряє, чи MongoDB відповідає на запит ping з аутентифікацією.
+      test: echo 'db.runCommand("ping").ok' | mongosh --host localhost:27017 --authenticationDatabase admin -u ${MONGO_INITDB_ROOT_USERNAME} -p ${MONGO_INITDB_ROOT_PASSWORD} --quiet
+      interval: 10s # Частота перевірки (кожні 10 секунд)
+      timeout: 5s # Максимальний час очікування відповіді (5 секунд)
+      retries: 5 # Кількість повторів перед визнанням сервісу нездоровим
+      start_period: 30s # Час, протягом якого сервіс може запускатися без негативних результатів перевірки
+
+# Мережа для взаємодії між сервісами Docker Compose
+networks:
+  my_network:
+    driver: bridge # Використовуємо стандартний драйвер мережі "bridge"
+
+# Томи для збереження даних MongoDB
+volumes:
+  mongo_data: # Визначає названий том для постійного зберігання даних MongoDB
